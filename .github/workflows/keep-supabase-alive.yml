@@ -11,6 +11,7 @@ jobs:
     steps:
       - name: Supabase ping
         env:
-          SUPABASE_URL: https://vcpjrlksntsajymeugbh.supabase.co
-          SUPABASE_PUBLISHABLE_KEY: sb_publishable_bDkSUegxhQEQrkUQsxxuQA_Z8Njv7SE
-        run: curl -fsS -H "apikey: ${SUPABASE_PUBLISHABLE_KEY}" "${SUPABASE_URL}/rest/v1/items?select=id&limit=1"
+          SUPABASE_URL: "https://vcpjrlksntsajymeugbh.supabase.co"
+          SUPABASE_PUBLISHABLE_KEY: "sb_publishable_bDkSUegxhQEQrkUQsxxuQA_Z8Njv7SE"
+        run: |
+          curl -fsS -H "apikey: ${SUPABASE_PUBLISHABLE_KEY}" "${SUPABASE_URL}/rest/v1/items?select=id&limit=1"
