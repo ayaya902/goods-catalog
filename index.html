@@ -1,0 +1,25 @@
+=============================================================================Supabase 無料プラン自動一時停止（7日間無アクセス）防止用ワークフロー- 毎週 月曜・木曜 の 09:00（日本時間）に items テーブルへ1件だけ軽量アクセス- GitHubの「Actions」タブから手動テスト実行（Run workflow）も可能=============================================================================name: Keep Supabase Aliveon:
+schedule:
+# UTC 00:00（日本時間 09:00）に毎週月曜(1)・木曜(4)実行
+- cron: '0 0 * * 1,4'
+workflow_dispatch:jobs:
+ping-supabase:
+runs-on: ubuntu-latest
+steps:
+- name: Supabaseへ軽量読み取りリクエストを送信
+env:
+SUPABASE_URL: https://vcpjrlksntsajymeugbh.supabase.co
+SUPABASE_PUBLISHABLE_KEY: sb_publishable_bDkSUegxhQEQrkUQsxxuQA_Z8Njv7SE
+run: |
+# Publishable keyは apikey ヘッダーのみで送信し、itemsテーブルから1件だけ取得
+HTTP_STATUS=$(curl -sS -o /tmp/supabase_res.txt -w "%{http_code}" -H "apikey: ${SUPABASE_PUBLISHABLE_KEY}" \
+"${SUPABASE_URL}/rest/v1/items?select=id&limit=1")      echo "HTTP Status: ${HTTP_STATUS}"
+      cat /tmp/supabase_res.txt
+      echo ""
+
+      if [ "${HTTP_STATUS}" -lt 200 ] \vert{}\vert{} [ "${HTTP_STATUS}" -ge 300 ]; then
+        echo "Supabase ping failed with status ${HTTP_STATUS}"
+        exit 1
+      fi
+
+      echo "Supabase keep-alive succeeded."
