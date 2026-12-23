@@ -1,25 +1,2345 @@
-=============================================================================Supabase 無料プラン自動一時停止（7日間無アクセス）防止用ワークフロー- 毎週 月曜・木曜 の 09:00（日本時間）に items テーブルへ1件だけ軽量アクセス- GitHubの「Actions」タブから手動テスト実行（Run workflow）も可能=============================================================================name: Keep Supabase Aliveon:
-schedule:
-# UTC 00:00（日本時間 09:00）に毎週月曜(1)・木曜(4)実行
-- cron: '0 0 * * 1,4'
-workflow_dispatch:jobs:
-ping-supabase:
-runs-on: ubuntu-latest
-steps:
-- name: Supabaseへ軽量読み取りリクエストを送信
-env:
-SUPABASE_URL: https://vcpjrlksntsajymeugbh.supabase.co
-SUPABASE_PUBLISHABLE_KEY: sb_publishable_bDkSUegxhQEQrkUQsxxuQA_Z8Njv7SE
-run: |
-# Publishable keyは apikey ヘッダーのみで送信し、itemsテーブルから1件だけ取得
-HTTP_STATUS=$(curl -sS -o /tmp/supabase_res.txt -w "%{http_code}" -H "apikey: ${SUPABASE_PUBLISHABLE_KEY}" \
-"${SUPABASE_URL}/rest/v1/items?select=id&limit=1")      echo "HTTP Status: ${HTTP_STATUS}"
-      cat /tmp/supabase_res.txt
-      echo ""
+```html
+<!DOCTYPE html>
+<!-- GitHub Pages 公開用 index.html（このファイルの中身をすべてコピーして貼り付けてください） -->
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>グッズカタログDB — 商品一覧・編集ログ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-page: #ffffff;
+      --bg-sidebar: #f5f5f5;
+      --accent-bar: #f5b800;
+      --link-cyan: #0095d9;
+      --link-cyan-hover: #007eb8;
+      --text-main: #222222;
+      --text-sub: #444444;
+      --text-muted: #777777;
+      --border-light: #e5e5e5;
+      --border-mid: #cccccc;
+    }
 
-      if [ "${HTTP_STATUS}" -lt 200 ] \vert{}\vert{} [ "${HTTP_STATUS}" -ge 300 ]; then
-        echo "Supabase ping failed with status ${HTTP_STATUS}"
-        exit 1
-      fi
+    * {
+      box-sizing: border-box;
+    }
 
-      echo "Supabase keep-alive succeeded."
+    body {
+      margin: 0;
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      font-family: "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page-container {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 0 16px;
+    }
+
+    /* ヘッダー */
+    .site-header {
+      background-color: #ffffff;
+      border-bottom: 1px solid var(--border-light);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    /* 2カラムレイアウト（PC: 左220px固定 + 余白32px + 右残り全幅） */
+    .catalog-layout {
+      display: flex;
+      align-items: flex-start;
+      gap: 32px;
+      padding-top: 24px;
+      padding-bottom: 48px;
+    }
+
+    .sidebar-col {
+      width: 220px;
+      flex: 0 0 220px;
+    }
+
+    .main-col {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    /* 左サイドバー */
+    .filter-panel {
+      background-color: var(--bg-sidebar);
+      padding: 16px;
+      border-radius: 2px;
+    }
+
+    .filter-heading {
+      border-left: 3px solid var(--accent-bar);
+      padding-left: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #333333;
+      line-height: 1.25;
+      margin: 0 0 8px 0;
+    }
+
+    .filter-select {
+      width: 100%;
+      height: 30px;
+      padding: 0 6px;
+      font-size: 12px;
+      color: #333333;
+      background-color: #ffffff;
+      border: 1px solid var(--border-mid);
+      border-radius: 2px;
+      outline: none;
+    }
+
+    .filter-select:focus,
+    .date-select:focus {
+      border-color: var(--link-cyan);
+    }
+
+    .date-select {
+      height: 28px;
+      padding: 0 4px;
+      font-size: 12px;
+      color: #333333;
+      background-color: #ffffff;
+      border: 1px solid var(--border-mid);
+      border-radius: 2px;
+      outline: none;
+    }
+
+    .filter-submit-btn {
+      width: 100%;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #333333;
+      background-color: #efefef;
+      border: 1px solid var(--border-mid);
+      border-radius: 2px;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+
+    .filter-submit-btn:hover {
+      background-color: #e2e2e2;
+    }
+
+    /* 商品グリッド（PC 4列 / タブレット 3列 / スマホ 2列） */
+    .product-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 28px 20px;
+    }
+
+    @media (max-width: 1023px) {
+      .product-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 767px) {
+      .catalog-layout {
+        flex-direction: column;
+        gap: 16px;
+        padding-top: 16px;
+      }
+      .sidebar-col {
+        width: 100%;
+        flex: 1 1 auto;
+      }
+      .product-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 20px 14px;
+      }
+    }
+
+    /* 商品カード（フラット白背景・枠線なし） */
+    .product-card {
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .product-thumb-wrap {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      background-color: #f8f8f8;
+      overflow: hidden;
+      position: relative;
+      border-radius: 2px;
+    }
+
+    .product-thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+
+    .product-thumb-wrap img:hover {
+      opacity: 0.88;
+    }
+
+    /* サムネイル右上の編集ボタン */
+    .thumb-edit-btn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      z-index: 2;
+      font-size: 10.5px;
+      font-weight: 500;
+      line-height: 1.2;
+      color: #444444;
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid #d5d5d5;
+      border-radius: 2px;
+      padding: 4px 7px;
+      cursor: pointer;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+      transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+
+    .thumb-edit-btn:hover {
+      color: var(--link-cyan);
+      border-color: var(--link-cyan);
+      background: #ffffff;
+    }
+
+    .product-title {
+      margin: 10px 0 0 0;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.45;
+      color: #222222;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      cursor: pointer;
+      min-height: calc(13px * 1.45 * 2);
+    }
+
+    .product-title:hover {
+      text-decoration: underline;
+    }
+
+    .price-normal {
+      color: var(--link-cyan);
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+
+    .price-link {
+      background: none;
+      border: none;
+      padding: 0;
+      font-family: inherit;
+      text-align: left;
+      cursor: pointer;
+      display: inline-block;
+    }
+
+    .price-link:hover {
+      text-decoration: underline;
+      color: var(--link-cyan-hover);
+    }
+
+    .product-meta {
+      margin-top: 8px;
+      font-size: 11.5px;
+      line-height: 1.65;
+      color: var(--text-sub);
+    }
+
+    .status-active {
+      color: var(--link-cyan);
+    }
+
+    .status-ended {
+      color: #888888;
+    }
+
+    .cat-link {
+      color: var(--text-sub);
+      text-decoration: underline;
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 0;
+      font: inherit;
+    }
+
+    .cat-link:hover {
+      color: var(--link-cyan);
+    }
+
+    /* 検索見出し下線 */
+    .search-term-underline {
+      border-bottom: 1px solid #cccccc;
+      padding-bottom: 3px;
+      margin-right: 6px;
+    }
+
+    /* 表示件数リンク */
+    .limit-link {
+      color: var(--link-cyan);
+      text-decoration: underline;
+      background: none;
+      border: none;
+      padding: 0 2px;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .limit-link.active {
+      color: #222222;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: default;
+    }
+
+    /* ページネーション */
+    .page-btn {
+      min-width: 32px;
+      height: 32px;
+      padding: 0 8px;
+      border: 1px solid var(--border-mid);
+      background: #ffffff;
+      color: #333333;
+      border-radius: 2px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .page-btn:hover:not(:disabled):not(.active) {
+      background: #f5f5f5;
+      border-color: #999999;
+    }
+
+    .page-btn.active {
+      background: var(--link-cyan);
+      border-color: var(--link-cyan);
+      color: #ffffff;
+      font-weight: 600;
+      cursor: default;
+    }
+
+    .page-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* 画像ドロップゾーン */
+    .upload-dropzone {
+      border: 1.5px dashed #cbd5e1;
+      border-radius: 6px;
+      background: #f8fafc;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .upload-dropzone.dragover {
+      border-color: var(--link-cyan);
+      background: #f0f9ff;
+    }
+
+    /* モーダル共通 */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+
+    .modal-overlay.hidden {
+      display: none;
+    }
+
+    .modal-panel {
+      background: #ffffff;
+      width: 100%;
+      max-height: 90vh;
+      border-radius: 6px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.2);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* スピナー */
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid #e5e7eb;
+      border-top-color: var(--link-cyan);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: inline-block;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    /* トースト通知 */
+    .toast-container {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 70;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .toast-item {
+      pointer-events: auto;
+      background: #222222;
+      color: #ffffff;
+      padding: 10px 14px;
+      border-radius: 4px;
+      font-size: 12.5px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+      max-width: 340px;
+      animation: toastFadeIn 0.2s ease;
+    }
+
+    .toast-item.error {
+      background: #b91c1c;
+    }
+
+    @keyframes toastFadeIn {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- トップヘッダー：検索バー＆管理・編集アクション -->
+  <header class="site-header">
+    <div class="page-container py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <a href="#" id="brand-reset-link" class="text-base font-bold tracking-tight text-neutral-900 no-underline flex items-center gap-2">
+          <span class="inline-block w-2.5 h-5 rounded-sm bg-[#f5b800]"></span>
+          <span>グッズカタログDB</span>
+        </a>
+        <span id="connection-badge" class="inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded bg-neutral-100 text-neutral-600 border border-neutral-200">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+          <span>接続中...</span>
+        </span>
+      </div>
+
+      <!-- キーワード検索 -->
+      <form id="search-form" class="flex-1 min-w-[220px] max-w-md flex items-center">
+        <div class="relative flex-1">
+          <input
+            type="text"
+            id="search-input"
+            placeholder="商品名・カテゴリ・備考で検索..."
+            class="w-full h-9 pl-3 pr-8 text-xs border border-neutral-300 rounded-l focus:outline-none focus:border-[#0095d9]"
+          >
+          <button
+            type="button"
+            id="btn-clear-search"
+            class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 text-sm leading-none px-1 cursor-pointer"
+            title="検索語をクリア"
+          >
+            ×
+          </button>
+        </div>
+        <button
+          type="submit"
+          class="h-9 px-3.5 text-xs font-medium bg-[#0095d9] hover:bg-[#007eb8] text-white rounded-r transition-colors cursor-pointer"
+        >
+          検索
+        </button>
+      </form>
+
+      <!-- 操作ボタン群 -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          id="btn-open-create"
+          class="h-9 px-3 text-xs font-semibold bg-[#f5b800] hover:bg-[#e3aa00] text-neutral-900 rounded transition-colors cursor-pointer"
+        >
+          ＋ 商品を登録
+        </button>
+        <button
+          type="button"
+          id="btn-open-logs"
+          class="h-9 px-3 text-xs font-medium bg-white hover:bg-neutral-50 text-neutral-700 border border-neutral-300 rounded transition-colors cursor-pointer flex items-center gap-1.5"
+        >
+          <span>編集ログ</span>
+          <span id="log-count-badge" class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[11px] font-semibold rounded-full bg-neutral-100 text-neutral-700">0</span>
+        </button>
+        <button
+          type="button"
+          id="btn-refresh-data"
+          class="h-9 px-2.5 text-xs bg-white hover:bg-neutral-50 text-neutral-600 border border-neutral-300 rounded transition-colors cursor-pointer"
+          title="データベースから最新の商品一覧とログを再取得します"
+        >
+          最新に更新
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- メイン2カラムコンテンツ -->
+  <main class="page-container">
+    <!-- 接続エラーバナー -->
+    <div id="error-banner" class="hidden mt-4 p-3.5 rounded bg-red-50 border border-red-200 text-xs text-red-800 flex flex-wrap items-center justify-between gap-2">
+      <div id="error-banner-text"></div>
+      <button type="button" id="btn-retry-load" class="px-3 py-1 bg-white border border-red-300 rounded text-red-700 hover:bg-red-100 cursor-pointer">
+        再試行
+      </button>
+    </div>
+
+    <div class="catalog-layout">
+      <!-- 左サイドバー（絞り込みパネル） -->
+      <aside class="sidebar-col">
+        <form id="filter-form" class="filter-panel">
+          <!-- カテゴリ -->
+          <div class="mb-5">
+            <h2 class="filter-heading">カテゴリ</h2>
+            <select id="filter-category" class="filter-select">
+              <option value="">----</option>
+            </select>
+          </div>
+
+          <!-- 発売日 -->
+          <div class="mb-5">
+            <h2 class="filter-heading">発売日</h2>
+            <div class="flex items-center gap-1 mb-2">
+              <select id="filter-year-from" class="date-select flex-1">
+                <option value="">--</option>
+              </select>
+              <span class="text-xs text-neutral-600">年</span>
+              <select id="filter-month-from" class="date-select w-12">
+                <option value="">--</option>
+              </select>
+              <span class="text-xs text-neutral-600 whitespace-nowrap">月 から</span>
+            </div>
+            <div class="flex items-center gap-1">
+              <select id="filter-year-to" class="date-select flex-1">
+                <option value="">--</option>
+              </select>
+              <span class="text-xs text-neutral-600">年</span>
+              <select id="filter-month-to" class="date-select w-12">
+                <option value="">--</option>
+              </select>
+              <span class="text-xs text-neutral-600">月</span>
+            </div>
+          </div>
+
+          <!-- 絞り込みボタン -->
+          <div class="space-y-2 pt-1">
+            <button type="submit" id="btn-apply-filters" class="filter-submit-btn">
+              この条件で絞り込む
+            </button>
+            <button
+              type="button"
+              id="btn-reset-filters"
+              class="w-full py-1.5 text-[11.5px] text-neutral-500 hover:text-neutral-800 underline bg-transparent border-0 cursor-pointer"
+            >
+              絞り込み条件をリセット
+            </button>
+          </div>
+        </form>
+      </aside>
+
+      <!-- 右メインエリア（検索結果・一覧グリッド） -->
+      <section class="main-col">
+        <!-- タイトル・該当件数 -->
+        <div class="mb-4">
+          <h1 id="result-heading" class="text-xl sm:text-2xl font-normal text-neutral-900 m-0 leading-snug">
+            すべての商品一覧
+          </h1>
+          <p id="result-count-text" class="text-xs text-neutral-600 mt-3 mb-0">
+            データベースから読み込み中...
+          </p>
+        </div>
+
+        <!-- 並び替え・表示件数バー -->
+        <div class="flex flex-wrap items-center justify-between gap-3 py-3 mb-5 border-b border-neutral-200">
+          <div class="flex items-center gap-2">
+            <select id="sort-select" class="filter-select !w-auto min-w-[160px] h-8">
+              <option value="updated_desc">並び替え：更新が新しい順</option>
+              <option value="release_desc">並び替え：発売日が新しい順</option>
+              <option value="release_asc">並び替え：発売日が古い順</option>
+              <option value="price_asc">並び替え：価格が安い順</option>
+              <option value="price_desc">並び替え：価格が高い順</option>
+              <option value="name_asc">並び替え：商品名順</option>
+            </select>
+          </div>
+
+          <div class="text-xs text-neutral-700 flex items-center flex-wrap gap-1.5">
+            <span>表示件数：</span>
+            <button type="button" class="limit-link" data-limit="40">40件</button>
+            <span class="text-neutral-300">|</span>
+            <button type="button" class="limit-link" data-limit="70">70件</button>
+            <span class="text-neutral-300">|</span>
+            <button type="button" class="limit-link" data-limit="100">100件</button>
+            <span class="text-neutral-300">|</span>
+            <button type="button" class="limit-link" data-limit="all">すべて</button>
+          </div>
+        </div>
+
+        <!-- ローディング表示 -->
+        <div id="loading-state" class="py-16 text-center text-xs text-neutral-500 flex flex-col items-center gap-3">
+          <span class="spinner"></span>
+          <span>商品データを読み込んでいます...</span>
+        </div>
+
+        <!-- 商品一覧グリッド -->
+        <div id="product-grid" class="product-grid hidden"></div>
+
+        <!-- 該当なし表示 -->
+        <div id="empty-state" class="hidden py-16 text-center border border-dashed border-neutral-300 rounded bg-neutral-50">
+          <p class="text-sm text-neutral-600 mb-3">指定された条件に一致する商品が見つかりませんでした。</p>
+          <button
+            type="button"
+            id="btn-empty-reset"
+            class="px-4 py-2 text-xs font-medium bg-white border border-neutral-300 rounded hover:bg-neutral-100 cursor-pointer"
+          >
+            すべての条件をクリアして表示する
+          </button>
+        </div>
+
+        <!-- ページネーション -->
+        <nav id="pagination-area" class="hidden mt-10 pt-5 border-t border-neutral-200 flex flex-wrap items-center justify-center gap-1.5" aria-label="ページ送り"></nav>
+      </section>
+    </div>
+  </main>
+
+  <!-- 商品詳細モーダル -->
+  <div id="detail-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="detail-modal-title">
+    <div class="modal-panel max-w-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-neutral-200 bg-neutral-50">
+        <h2 id="detail-modal-title" class="text-sm font-bold text-neutral-800 m-0">商品詳細</h2>
+        <button type="button" id="btn-close-detail" class="w-8 h-8 flex items-center justify-center rounded hover:bg-neutral-200 text-neutral-600 text-lg cursor-pointer" aria-label="閉じる">×</button>
+      </div>
+      <div id="detail-modal-body" class="p-5 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- 商品登録・編集モーダル -->
+  <div id="edit-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+    <div class="modal-panel max-w-2xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-neutral-200 bg-neutral-50">
+        <h2 id="edit-modal-title" class="text-sm font-bold text-neutral-800 m-0">商品を登録</h2>
+        <button type="button" id="btn-close-edit" class="w-8 h-8 flex items-center justify-center rounded hover:bg-neutral-200 text-neutral-600 text-lg cursor-pointer" aria-label="閉じる">×</button>
+      </div>
+
+      <form id="edit-form" class="p-5 overflow-y-auto space-y-4">
+        <input type="hidden" id="edit-item-id">
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="sm:col-span-2">
+            <label for="field-name" class="block text-xs font-semibold text-neutral-700 mb-1">
+              商品名 <span class="text-red-600">*</span>
+            </label>
+            <input type="text" id="field-name" required maxlength="200" placeholder="例：【フィギュア】〇〇 1/7 完成品" class="w-full h-9 px-3 text-xs border border-neutral-300 rounded focus:outline-none focus:border-[#0095d9]">
+          </div>
+
+          <div>
+            <label for="field-category" class="block text-xs font-semibold text-neutral-700 mb-1">
+              カテゴリ <span class="text-red-600">*</span>
+            </label>
+            <select id="field-category" required class="w-full h-9 px-2.5 text-xs border border-neutral-300 rounded bg-white focus:outline-none focus:border-[#0095d9]"></select>
+          </div>
+
+          <div>
+            <label for="field-price" class="block text-xs font-semibold text-neutral-700 mb-1">
+              税込価格（円） <span class="text-red-600">*</span>
+            </label>
+            <input type="number" id="field-price" required min="0" max="9999999" step="1" placeholder="例：25300" class="w-full h-9 px-3 text-xs border border-neutral-300 rounded focus:outline-none focus:border-[#0095d9]">
+          </div>
+
+          <div>
+            <label for="field-status" class="block text-xs font-semibold text-neutral-700 mb-1">
+              販売状況
+            </label>
+            <select id="field-status" class="w-full h-9 px-2.5 text-xs border border-neutral-300 rounded bg-white focus:outline-none focus:border-[#0095d9]">
+              <option value="予約受付中">予約受付中</option>
+              <option value="在庫あり">在庫あり</option>
+              <option value="取り寄せ">取り寄せ</option>
+              <option value="通常1～2日以内に入荷">通常1～2日以内に入荷</option>
+              <option value="販売終了">販売終了</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="field-release-date" class="block text-xs font-semibold text-neutral-700 mb-1">
+              発売時期 <span class="text-neutral-400 font-normal">(YYYY-MM または YYYY-MM-DD)</span>
+            </label>
+            <input type="text" id="field-release-date" maxlength="30" placeholder="例：2027-02 または 2026-05-25" class="w-full h-9 px-3 text-xs border border-neutral-300 rounded focus:outline-none focus:border-[#0095d9]">
+          </div>
+
+          <!-- 商品画像アップロード＆URL指定 -->
+          <div class="sm:col-span-2 space-y-2.5">
+            <label class="block text-xs font-semibold text-neutral-700 m-0">
+              商品画像 <span class="text-neutral-400 font-normal">(ファイル直接アップロード または URL指定)</span>
+            </label>
+
+            <div id="upload-dropzone" class="upload-dropzone p-3 flex flex-col sm:flex-row items-center gap-3.5">
+              <!-- プレビューサムネイル -->
+              <div class="w-20 h-20 flex-none rounded border border-neutral-200 bg-white overflow-hidden flex items-center justify-center">
+                <img id="edit-image-preview" src="" alt="プレビュー" class="w-full h-full object-cover">
+              </div>
+
+              <!-- ファイル選択エリア -->
+              <div class="flex-1 min-w-0 text-center sm:text-left space-y-1.5">
+                <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                  <label for="field-image-file" class="inline-flex items-center h-8 px-3 text-xs font-medium bg-white hover:bg-neutral-50 text-neutral-700 border border-neutral-300 rounded cursor-pointer">
+                    画像ファイルを選択
+                  </label>
+                  <input type="file" id="field-image-file" accept="image/jpeg,image/png,image/webp,image/gif" class="hidden">
+                  <button
+                    type="button"
+                    id="btn-clear-image-file"
+                    class="hidden h-8 px-2.5 text-[11px] text-red-600 hover:bg-red-50 bg-transparent border border-red-200 rounded cursor-pointer"
+                  >
+                    選択を取消
+                  </button>
+                </div>
+                <p id="upload-file-status" class="text-[11px] text-neutral-500 m-0 leading-relaxed">
+                  ドラッグ＆ドロップ対応（JPEG / PNG / WebP / GIF）。保存時に自動で軽量リサイズしてアップロードします。
+                </p>
+              </div>
+            </div>
+
+            <!-- 画像URL直接入力欄 -->
+            <div>
+              <input
+                type="url"
+                id="field-image-url"
+                maxlength="1000"
+                placeholder="または画像URLを直接入力（空欄ならカテゴリ別サムネイルを自動表示）"
+                class="w-full h-8 px-3 text-xs border border-neutral-300 rounded focus:outline-none focus:border-[#0095d9]"
+              >
+            </div>
+          </div>
+
+          <div class="sm:col-span-2">
+            <label for="field-shop-url" class="block text-xs font-semibold text-neutral-700 mb-1">
+              参考・販売ページURL
+            </label>
+            <input type="url" id="field-shop-url" maxlength="1000" placeholder="https://example.com/product/123" class="w-full h-9 px-3 text-xs border border-neutral-300 rounded focus:outline-none focus:border-[#0095d9]">
+          </div>
+
+          <div class="sm:col-span-2">
+            <label for="field-note" class="block text-xs font-semibold text-neutral-700 mb-1">
+              備考・詳細メモ
+            </label>
+            <textarea id="field-note" rows="3" maxlength="1000" placeholder="サイズ、仕様、入手経路、再販情報などのメモ" class="w-full p-2.5 text-xs border border-neutral-300 rounded focus:outline-none focus:border-[#0095d9]"></textarea>
+          </div>
+        </div>
+
+        <!-- 編集ログ用メタ入力（荒らし対策） -->
+        <div class="p-3.5 rounded bg-neutral-50 border border-neutral-200 space-y-3">
+          <div class="text-xs font-semibold text-neutral-700">編集履歴への記録（荒らし対策ログ）</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="field-editor-name" class="block text-[11px] text-neutral-600 mb-1">編集者名（任意・空欄なら「匿名」）</label>
+              <input type="text" id="field-editor-name" maxlength="60" placeholder="匿名" class="w-full h-8 px-2.5 text-xs border border-neutral-300 rounded bg-white focus:outline-none focus:border-[#0095d9]">
+            </div>
+            <div>
+              <label for="field-reason" class="block text-[11px] text-neutral-600 mb-1">変更メモ・理由（任意）</label>
+              <input type="text" id="field-reason" maxlength="200" placeholder="例：定価改定を反映 / 発売日を追記" class="w-full h-8 px-2.5 text-xs border border-neutral-300 rounded bg-white focus:outline-none focus:border-[#0095d9]">
+            </div>
+          </div>
+          <p class="text-[11px] text-neutral-500 m-0">
+            ※ 荒らし防止のため、サイト上からの商品削除・ログ改ざんはデータベース側で禁止されています。すべての登録・変更内容は変更前データとあわせて自動記録されます。
+          </p>
+        </div>
+
+        <!-- リアルタイム差分プレビュー（編集時のみ表示） -->
+        <div id="diff-preview-box" class="hidden p-3.5 rounded bg-sky-50 border border-sky-200">
+          <div class="text-xs font-semibold text-sky-900 mb-2">保存される変更内容（差分プレビュー）</div>
+          <div id="diff-preview-list" class="space-y-1.5 text-xs"></div>
+        </div>
+
+        <!-- 送信ボタン -->
+        <div class="flex items-center justify-end gap-2 pt-3 border-t border-neutral-200">
+          <button type="button" id="btn-cancel-edit" class="h-9 px-4 text-xs font-medium bg-white hover:bg-neutral-100 text-neutral-700 border border-neutral-300 rounded cursor-pointer">
+            キャンセル
+          </button>
+          <button type="submit" id="btn-submit-edit" class="h-9 px-5 text-xs font-semibold bg-[#0095d9] hover:bg-[#007eb8] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded cursor-pointer flex items-center gap-2">
+            <span>保存して全員に反映</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 編集ログ閲覧モーダル -->
+  <div id="logs-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="logs-modal-title">
+    <div class="modal-panel max-w-3xl">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-neutral-200 bg-neutral-50">
+        <div>
+          <h2 id="logs-modal-title" class="text-sm font-bold text-neutral-800 m-0">編集ログ（変更履歴・復元）</h2>
+          <p id="logs-modal-subtitle" class="text-[11px] text-neutral-500 mt-0.5 mb-0">
+            データベース側で強制記録された改ざん不可の履歴です。荒らしや誤編集は「この変更前に復元」から戻せます。
+          </p>
+        </div>
+        <button type="button" id="btn-close-logs" class="w-8 h-8 flex items-center justify-center rounded hover:bg-neutral-200 text-neutral-600 text-lg cursor-pointer" aria-label="閉じる">×</button>
+      </div>
+
+      <!-- 特定商品で絞り込んでいる際のバー -->
+      <div id="logs-filter-bar" class="hidden px-5 py-2.5 bg-sky-50 border-b border-sky-100 flex items-center justify-between gap-2 text-xs">
+        <span id="logs-filter-label" class="text-sky-900 font-medium truncate"></span>
+        <button type="button" id="btn-logs-show-all" class="text-[#0095d9] hover:underline bg-transparent border-0 cursor-pointer whitespace-nowrap">
+          すべての履歴を表示
+        </button>
+      </div>
+
+      <div id="logs-list" class="p-5 overflow-y-auto space-y-4 bg-neutral-50/50"></div>
+    </div>
+  </div>
+
+  <!-- 確認用モーダル（confirm()の代替） -->
+  <div id="confirm-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-panel max-w-md">
+      <div class="px-5 py-4 border-b border-neutral-200">
+        <h3 id="confirm-title" class="text-sm font-bold text-neutral-900 m-0">確認</h3>
+      </div>
+      <div class="p-5">
+        <p id="confirm-message" class="text-xs text-neutral-700 leading-relaxed m-0"></p>
+      </div>
+      <div class="px-5 py-3 bg-neutral-50 border-t border-neutral-200 flex items-center justify-end gap-2">
+        <button type="button" id="btn-confirm-cancel" class="h-8 px-3.5 text-xs bg-white hover:bg-neutral-100 text-neutral-700 border border-neutral-300 rounded cursor-pointer">
+          キャンセル
+        </button>
+        <button type="button" id="btn-confirm-ok" class="h-8 px-4 text-xs font-semibold bg-[#0095d9] hover:bg-[#007eb8] text-white rounded cursor-pointer">
+          実行する
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知コンテナ -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // Supabase 接続設定（公開用URL & Publishable Key）
+      // =========================================================================
+      const SUPABASE_URL = 'https://vcpjrlksntsajymeugbh.supabase.co';
+      const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_bDkSUegxhQEQrkUQsxxuQA_Z8Njv7SE';
+      const IMAGE_BUCKET = 'item-images';
+      const MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // 2MB（Storageポリシー上限と一致）
+
+      // =========================================================================
+      // 定数・マスター定義
+      // =========================================================================
+      const CATEGORIES = [
+        'フィギュア',
+        'アクリルスタンド',
+        '缶バッジ',
+        'ぬいぐるみ',
+        '書籍',
+        '映像',
+        '音楽・CD',
+        'ゲーム',
+        'アパレル・雑貨'
+      ];
+
+      const FIELD_LABELS = {
+        name: '商品名',
+        category: 'カテゴリ',
+        price: '税込価格',
+        status: '販売状況',
+        releaseDate: '発売時期',
+        imageUrl: '商品画像',
+        shopUrl: '参考URL',
+        note: '備考'
+      };
+
+      const TRACKED_FIELDS = ['name', 'category', 'price', 'status', 'releaseDate', 'imageUrl', 'shopUrl', 'note'];
+
+      // =========================================================================
+      // ユーティリティ関数
+      // =========================================================================
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function sanitizeUrl(url) {
+        const trimmed = String(url ?? '').trim();
+        if (!trimmed) return '';
+        try {
+          const parsed = new URL(trimmed);
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            return parsed.href;
+          }
+          return '';
+        } catch (_) {
+          return '';
+        }
+      }
+
+      function formatYen(amount) {
+        const num = Number(amount);
+        if (!Number.isFinite(num)) return '価格未定';
+        return `${Math.max(0, Math.round(num)).toLocaleString('ja-JP')}円(税込)`;
+      }
+
+      function formatDateTime(iso) {
+        if (!iso) return '-';
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return iso;
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      function formatReleaseDisplay(dateStr) {
+        const s = String(dateStr ?? '').trim();
+        if (!s) return '発売時期未定';
+        const mFull = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+        if (mFull) {
+          return `${mFull[1]}/${mFull[2].padStart(2, '0')}/${mFull[3].padStart(2, '0')} 発売`;
+        }
+        const mYm = s.match(/^(\d{4})[-/](\d{1,2})$/);
+        if (mYm) {
+          return `${mYm[1]}年${mYm[2].padStart(2, '0')}月 発売`;
+        }
+        return `${s} 発売`;
+      }
+
+      function parseReleaseYearMonth(dateStr) {
+        const m = String(dateStr ?? '').trim().match(/^(\d{4})[-/](\d{1,2})/);
+        if (!m) return null;
+        const y = Number(m[1]);
+        const mo = Number(m[2]);
+        if (mo < 1 || mo > 12) return null;
+        return y * 100 + mo;
+      }
+
+      function parseReleaseSortKey(dateStr) {
+        const s = String(dateStr ?? '').trim();
+        const mFull = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+        if (mFull) {
+          return Number(mFull[1]) * 10000 + Number(mFull[2]) * 100 + Number(mFull[3]);
+        }
+        const mYm = s.match(/^(\d{4})[-/](\d{1,2})/);
+        if (mYm) {
+          return Number(mYm[1]) * 10000 + Number(mYm[2]) * 100 + 15;
+        }
+        return 0;
+      }
+
+      // DBのsnake_case / 画面のcamelCaseを共通形式へ正規化
+      function normalizeItem(raw) {
+        if (!raw) return null;
+        return {
+          id: Number(raw.id),
+          name: String(raw.name ?? ''),
+          category: String(raw.category ?? ''),
+          price: Number(raw.price ?? 0),
+          status: String(raw.status ?? '在庫あり'),
+          releaseDate: String(raw.release_date ?? raw.releaseDate ?? ''),
+          imageUrl: String(raw.image_url ?? raw.imageUrl ?? ''),
+          shopUrl: String(raw.shop_url ?? raw.shopUrl ?? ''),
+          note: String(raw.note ?? ''),
+          updatedAt: raw.updated_at ?? raw.updatedAt ?? ''
+        };
+      }
+
+      function normalizeLog(raw) {
+        if (!raw) return null;
+        return {
+          id: Number(raw.id),
+          itemId: raw.item_id !== null && raw.item_id !== undefined ? Number(raw.item_id) : null,
+          itemName: String(raw.item_name ?? raw.itemName ?? ''),
+          action: String(raw.action ?? 'UPDATE'),
+          beforeData: normalizeItem(raw.before_data ?? raw.beforeData),
+          afterData: normalizeItem(raw.after_data ?? raw.afterData),
+          editorName: String(raw.editor_name ?? raw.editorName ?? '匿名'),
+          reason: String(raw.reason ?? ''),
+          createdAt: raw.created_at ?? raw.createdAt ?? ''
+        };
+      }
+
+      // カテゴリ別のプレースホルダーSVG画像を生成
+      function createCategorySvgDataUri(category, seedId) {
+        const palettes = {
+          'フィギュア': ['#fff1f2', '#f43f5e', '#9f1239'],
+          'アクリルスタンド': ['#ecfeff', '#06b6d4', '#155e75'],
+          '缶バッジ': ['#fefce8', '#eab308', '#854d0e'],
+          'ぬいぐるみ': ['#fdf4ff', '#d946ef', '#86198f'],
+          '書籍': ['#f0fdf4', '#22c55e', '#166534'],
+          '映像': ['#eef2ff', '#6366f1', '#3730a3'],
+          '音楽・CD': ['#fff7ed', '#f97316', '#9a3412'],
+          'ゲーム': ['#f0f9ff', '#0284c7', '#075985'],
+          'アパレル・雑貨': ['#f5f5f4', '#78716c', '#292524']
+        };
+        const [bg, accent, dark] = palettes[category] || ['#f3f4f6', '#6b7280', '#1f2937'];
+        const idLabel = seedId ? `#${String(seedId).padStart(3, '0')}` : 'NEW';
+        const svg = `
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+            <rect width="400" height="400" fill="${bg}"/>
+            <circle cx="330" cy="70" r="90" fill="${accent}" opacity="0.14"/>
+            <circle cx="70" cy="340" r="110" fill="${accent}" opacity="0.10"/>
+            <rect x="64" y="96" width="272" height="170" rx="14" fill="#ffffff" stroke="${accent}" stroke-width="3" opacity="0.92"/>
+            <text x="200" y="172" text-anchor="middle" font-family="sans-serif" font-size="24" font-weight="700" fill="${dark}">${escapeHtml(category || 'グッズ')}</text>
+            <text x="200" y="210" text-anchor="middle" font-family="sans-serif" font-size="16" fill="${accent}">CATALOG ITEM ${escapeHtml(idLabel)}</text>
+            <text x="200" y="316" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#777777">NO IMAGE</text>
+          </svg>
+        `.trim();
+        return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+      }
+
+      function computeDiffs(beforeObj, afterObj) {
+        const diffs = [];
+        for (const key of TRACKED_FIELDS) {
+          const oldVal = beforeObj ? beforeObj[key] : '';
+          const newVal = afterObj ? afterObj[key] : '';
+          if (String(oldVal ?? '') !== String(newVal ?? '')) {
+            diffs.push({
+              field: key,
+              label: FIELD_LABELS[key] || key,
+              before: oldVal,
+              after: newVal
+            });
+          }
+        }
+        return diffs;
+      }
+
+      function formatFieldValue(field, val) {
+        if (val === '' || val === null || val === undefined) return '（未設定）';
+        if (field === 'price') return formatYen(val);
+        return String(val);
+      }
+
+      // ブラウザ側で画像を自動リサイズ＆軽量化（長辺最大800px / WebP優先）
+      function compressImageFile(file, maxDimension = 800) {
+        return new Promise((resolve, reject) => {
+          const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+          if (!allowed.includes(file.type)) {
+            reject(new Error('JPEG / PNG / WebP / GIF 形式の画像を選択してください。'));
+            return;
+          }
+
+          // GIFはアニメーション維持のため2MB以下ならそのまま使用
+          if (file.type === 'image/gif') {
+            if (file.size > MAX_UPLOAD_BYTES) {
+              reject(new Error('GIF画像は2MB以下にしてください。'));
+              return;
+            }
+            resolve({ blob: file, contentType: 'image/gif', ext: 'gif' });
+            return;
+          }
+
+          const objectUrl = URL.createObjectURL(file);
+          const img = new Image();
+
+          img.onload = () => {
+            try {
+              let { width, height } = img;
+              if (width > maxDimension || height > maxDimension) {
+                if (width >= height) {
+                  height = Math.round((height * maxDimension) / width);
+                  width = maxDimension;
+                } else {
+                  width = Math.round((width * maxDimension) / height);
+                  height = maxDimension;
+                }
+              }
+
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.max(1, width);
+              canvas.height = Math.max(1, height);
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+              // WebPで書き出しを試み、非対応ブラウザならJPEGへフォールバック
+              canvas.toBlob((webpBlob) => {
+                URL.revokeObjectURL(objectUrl);
+                if (webpBlob && webpBlob.type === 'image/webp' && webpBlob.size <= MAX_UPLOAD_BYTES) {
+                  resolve({ blob: webpBlob, contentType: 'image/webp', ext: 'webp' });
+                  return;
+                }
+                canvas.toBlob((jpegBlob) => {
+                  if (!jpegBlob) {
+                    reject(new Error('画像の変換に失敗しました。'));
+                    return;
+                  }
+                  if (jpegBlob.size > MAX_UPLOAD_BYTES) {
+                    reject(new Error('変換後の画像サイズが2MBを超えました。解像度の小さい画像をお試しください。'));
+                    return;
+                  }
+                  resolve({ blob: jpegBlob, contentType: 'image/jpeg', ext: 'jpg' });
+                }, 'image/jpeg', 0.82);
+              }, 'image/webp', 0.82);
+            } catch (err) {
+              URL.revokeObjectURL(objectUrl);
+              reject(err);
+            }
+          };
+
+          img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error('画像ファイルの読み込みに失敗しました。'));
+          };
+
+          img.src = objectUrl;
+        });
+      }
+
+      // =========================================================================
+      // Supabase データサービス層
+      // =========================================================================
+      const dbClient = window.supabase
+        ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+        : null;
+
+      const CatalogService = {
+        ensureClient() {
+          if (!dbClient) {
+            throw new Error('Supabaseライブラリの読み込みに失敗しました。ネットワーク接続を確認してください。');
+          }
+          return dbClient;
+        },
+
+        async fetchAll() {
+          const client = this.ensureClient();
+          const [itemsRes, logsRes] = await Promise.all([
+            client
+              .from('items')
+              .select('id, name, category, price, status, release_date, image_url, shop_url, note, updated_at')
+              .order('updated_at', { ascending: false })
+              .limit(1000),
+            client
+              .from('edit_logs')
+              .select('id, item_id, item_name, action, before_data, after_data, editor_name, reason, created_at')
+              .order('created_at', { ascending: false })
+              .limit(200)
+          ]);
+
+          if (itemsRes.error) throw new Error(`商品一覧の取得失敗: ${itemsRes.error.message}`);
+          if (logsRes.error) throw new Error(`編集ログの取得失敗: ${logsRes.error.message}`);
+
+          return {
+            items: (itemsRes.data || []).map(normalizeItem),
+            logs: (logsRes.data || []).map(normalizeLog)
+          };
+        },
+
+        async uploadImage(file) {
+          const client = this.ensureClient();
+          const { blob, contentType, ext } = await compressImageFile(file);
+          const rand = Math.random().toString(36).slice(2, 10);
+          // RLSポリシー (name like 'uploads/%') に合わせて必ず uploads/ 配下へ一意名で保存
+          const filePath = `uploads/${Date.now()}_${rand}.${ext}`;
+
+          const { error: uploadErr } = await client.storage
+            .from(IMAGE_BUCKET)
+            .upload(filePath, blob, {
+              contentType,
+              cacheControl: '31536000',
+              upsert: false
+            });
+
+          if (uploadErr) {
+            throw new Error(`画像のアップロードに失敗しました: ${uploadErr.message}`);
+          }
+
+          const { data } = client.storage.from(IMAGE_BUCKET).getPublicUrl(filePath);
+          if (!data || !data.publicUrl) {
+            throw new Error('アップロード画像の公開URL取得に失敗しました。');
+          }
+          return data.publicUrl;
+        },
+
+        async createItem(payload, meta) {
+          const client = this.ensureClient();
+          const row = {
+            name: payload.name.trim(),
+            category: payload.category,
+            price: Math.max(0, Math.round(Number(payload.price) || 0)),
+            status: payload.status || '在庫あり',
+            release_date: payload.releaseDate.trim(),
+            image_url: sanitizeUrl(payload.imageUrl),
+            shop_url: sanitizeUrl(payload.shopUrl),
+            note: payload.note.trim(),
+            last_editor: (meta.editorName || '').trim() || '匿名',
+            last_reason: (meta.reason || '').trim() || '新規商品登録',
+            last_action: 'CREATE'
+          };
+
+          const { error } = await client.from('items').insert(row);
+          if (error) throw new Error(error.message);
+
+          return this.fetchAll();
+        },
+
+        async updateItem(id, payload, meta, actionType = 'UPDATE') {
+          const client = this.ensureClient();
+          const row = {
+            name: payload.name.trim(),
+            category: payload.category,
+            price: Math.max(0, Math.round(Number(payload.price) || 0)),
+            status: payload.status || '在庫あり',
+            release_date: payload.releaseDate.trim(),
+            image_url: sanitizeUrl(payload.imageUrl),
+            shop_url: sanitizeUrl(payload.shopUrl),
+            note: payload.note.trim(),
+            last_editor: (meta.editorName || '').trim() || '匿名',
+            last_reason: (meta.reason || '').trim() || (actionType === 'RESTORE' ? '履歴から変更前へ復元' : '商品情報を更新'),
+            last_action: actionType
+          };
+
+          const { error } = await client
+            .from('items')
+            .update(row)
+            .eq('id', Number(id));
+
+          if (error) throw new Error(error.message);
+
+          return this.fetchAll();
+        }
+      };
+
+      // =========================================================================
+      // アプリ状態
+      // =========================================================================
+      const state = {
+        items: [],
+        logs: [],
+        isLoading: true,
+        isSubmitting: false,
+        keyword: '',
+        sort: 'updated_desc',
+        limit: 40,
+        page: 1,
+        filters: {
+          category: '',
+          yearFrom: '',
+          monthFrom: '',
+          yearTo: '',
+          monthTo: ''
+        },
+        editingOriginalItem: null,
+        pendingImageFile: null,
+        pendingPreviewObjectUrl: null,
+        logFilterItemId: null,
+        confirmCallback: null
+      };
+
+      // DOM参照
+      const el = {};
+
+      function cacheDom() {
+        const ids = [
+          'brand-reset-link', 'connection-badge',
+          'search-form', 'search-input', 'btn-clear-search',
+          'btn-open-create', 'btn-open-logs', 'log-count-badge', 'btn-refresh-data',
+          'error-banner', 'error-banner-text', 'btn-retry-load',
+          'filter-form', 'filter-category',
+          'filter-year-from', 'filter-month-from', 'filter-year-to', 'filter-month-to',
+          'btn-apply-filters', 'btn-reset-filters',
+          'result-heading', 'result-count-text', 'sort-select',
+          'loading-state', 'product-grid', 'empty-state', 'btn-empty-reset', 'pagination-area',
+          'detail-modal', 'detail-modal-body', 'btn-close-detail',
+          'edit-modal', 'edit-modal-title', 'btn-close-edit', 'edit-form', 'edit-item-id',
+          'field-name', 'field-category', 'field-price', 'field-status',
+          'field-release-date', 'field-image-url', 'field-shop-url', 'field-note',
+          'upload-dropzone', 'edit-image-preview', 'field-image-file', 'btn-clear-image-file', 'upload-file-status',
+          'field-editor-name', 'field-reason',
+          'diff-preview-box', 'diff-preview-list',
+          'btn-cancel-edit', 'btn-submit-edit',
+          'logs-modal', 'logs-filter-bar', 'logs-filter-label', 'logs-list',
+          'btn-close-logs', 'btn-logs-show-all',
+          'confirm-modal', 'confirm-title', 'confirm-message', 'btn-confirm-cancel', 'btn-confirm-ok',
+          'toast-container'
+        ];
+        for (const id of ids) {
+          el[id] = document.getElementById(id);
+        }
+      }
+
+      // =========================================================================
+      // 接続状態バッジ・トースト・確認モーダル
+      // =========================================================================
+      function setConnectionStatus(mode, text) {
+        const dotMap = {
+          loading: 'bg-amber-400',
+          ok: 'bg-emerald-500',
+          error: 'bg-red-500'
+        };
+        const dot = dotMap[mode] || 'bg-neutral-400';
+        el['connection-badge'].innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${dot}"></span><span>${escapeHtml(text)}</span>`;
+      }
+
+      function showToast(message, isError = false) {
+        const div = document.createElement('div');
+        div.className = `toast-item${isError ? ' error' : ''}`;
+        div.textContent = message;
+        el['toast-container'].appendChild(div);
+        setTimeout(() => {
+          div.style.opacity = '0';
+          div.style.transition = 'opacity 0.25s ease';
+          setTimeout(() => div.remove(), 260);
+        }, 3500);
+      }
+
+      function openConfirm(title, message, onConfirm) {
+        el['confirm-title'].textContent = title;
+        el['confirm-message'].textContent = message;
+        state.confirmCallback = onConfirm;
+        el['confirm-modal'].classList.remove('hidden');
+      }
+
+      function closeConfirm() {
+        el['confirm-modal'].classList.add('hidden');
+        state.confirmCallback = null;
+      }
+
+      // =========================================================================
+      // データ読み込み（Supabase）
+      // =========================================================================
+      async function loadFromDatabase(showSuccessToast = false) {
+        state.isLoading = true;
+        setConnectionStatus('loading', '同期中...');
+        el['error-banner'].classList.add('hidden');
+
+        if (state.items.length === 0) {
+          el['loading-state'].classList.remove('hidden');
+          el['product-grid'].classList.add('hidden');
+          el['empty-state'].classList.add('hidden');
+        }
+
+        try {
+          const { items, logs } = await CatalogService.fetchAll();
+          state.items = items;
+          state.logs = logs;
+          state.isLoading = false;
+
+          setConnectionStatus('ok', '共有DB接続中');
+          el['loading-state'].classList.add('hidden');
+          renderCatalog();
+
+          if (!el['logs-modal'].classList.contains('hidden')) {
+            renderLogsList();
+          }
+          if (showSuccessToast) {
+            showToast(`最新データを取得しました（全${items.length}件）。`);
+          }
+        } catch (err) {
+          console.error('Supabase fetch error:', err);
+          state.isLoading = false;
+          setConnectionStatus('error', '接続エラー');
+          el['loading-state'].classList.add('hidden');
+          el['error-banner-text'].textContent = `データベースへの接続に失敗しました：${err.message}`;
+          el['error-banner'].classList.remove('hidden');
+          renderCatalog();
+        }
+      }
+
+      // =========================================================================
+      // セレクトボックス初期化
+      // =========================================================================
+      function populateSelectOptions() {
+        const filterCatOptions = ['<option value="">----</option>']
+          .concat(CATEGORIES.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`))
+          .join('');
+        el['filter-category'].innerHTML = filterCatOptions;
+
+        el['field-category'].innerHTML = CATEGORIES
+          .map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+          .join('');
+
+        const years = [];
+        for (let y = 2029; y >= 2018; y--) {
+          years.push(`<option value="${y}">${y}</option>`);
+        }
+        const yearHtml = '<option value="">--</option>' + years.join('');
+        el['filter-year-from'].innerHTML = yearHtml;
+        el['filter-year-to'].innerHTML = yearHtml;
+
+        const months = [];
+        for (let m = 1; m <= 12; m++) {
+          const mm = String(m).padStart(2, '0');
+          months.push(`<option value="${mm}">${mm}</option>`);
+        }
+        const monthHtml = '<option value="">--</option>' + months.join('');
+        el['filter-month-from'].innerHTML = monthHtml;
+        el['filter-month-to'].innerHTML = monthHtml;
+      }
+
+      // =========================================================================
+      // 絞り込み & 並び替えロジック
+      // =========================================================================
+      function getFilteredSortedItems() {
+        const kw = state.keyword.trim().toLowerCase();
+        const terms = kw ? kw.split(/\s+/).filter(Boolean) : [];
+        const f = state.filters;
+
+        let fromYm = null;
+        if (f.yearFrom) {
+          fromYm = Number(f.yearFrom) * 100 + (f.monthFrom ? Number(f.monthFrom) : 1);
+        }
+        let toYm = null;
+        if (f.yearTo) {
+          toYm = Number(f.yearTo) * 100 + (f.monthTo ? Number(f.monthTo) : 12);
+        }
+
+        const filtered = state.items.filter((item) => {
+          if (f.category && item.category !== f.category) return false;
+
+          if (fromYm !== null || toYm !== null) {
+            const itemYm = parseReleaseYearMonth(item.releaseDate);
+            if (itemYm === null) return false;
+            if (fromYm !== null && itemYm < fromYm) return false;
+            if (toYm !== null && itemYm > toYm) return false;
+          }
+
+          if (terms.length > 0) {
+            const haystack = `${item.name} ${item.category} ${item.status} ${item.releaseDate} ${item.note}`.toLowerCase();
+            for (const t of terms) {
+              if (!haystack.includes(t)) return false;
+            }
+          }
+
+          return true;
+        });
+
+        filtered.sort((a, b) => {
+          switch (state.sort) {
+            case 'price_asc':
+              return (a.price - b.price) || (b.id - a.id);
+            case 'price_desc':
+              return (b.price - a.price) || (b.id - a.id);
+            case 'release_desc':
+              return (parseReleaseSortKey(b.releaseDate) - parseReleaseSortKey(a.releaseDate)) || (b.id - a.id);
+            case 'release_asc': {
+              const ka = parseReleaseSortKey(a.releaseDate) || 99999999;
+              const kb = parseReleaseSortKey(b.releaseDate) || 99999999;
+              return (ka - kb) || (a.id - b.id);
+            }
+            case 'name_asc':
+              return a.name.localeCompare(b.name, 'ja');
+            case 'updated_desc':
+            default:
+              return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
+          }
+        });
+
+        return filtered;
+      }
+
+      // =========================================================================
+      // 一覧＆ページネーション描画
+      // =========================================================================
+      function buildPriceHtml(item, clickable = false) {
+        if (clickable) {
+          return `<button type="button" class="price-normal price-link" data-action="detail" data-item-id="${item.id}" title="クリックして詳細を表示">${escapeHtml(formatYen(item.price))}</button>`;
+        }
+        return `<div class="price-normal">${escapeHtml(formatYen(item.price))}</div>`;
+      }
+
+      function getItemImageSrc(item) {
+        const safe = sanitizeUrl(item.imageUrl);
+        return safe || createCategorySvgDataUri(item.category, item.id);
+      }
+
+      function renderLogBadge() {
+        el['log-count-badge'].textContent = String(state.logs.length);
+      }
+
+      function renderCatalog() {
+        renderLogBadge();
+
+        const list = getFilteredSortedItems();
+        const total = list.length;
+        const kw = state.keyword.trim();
+
+        if (kw) {
+          el['result-heading'].innerHTML = `<span class="search-term-underline">${escapeHtml(kw)}</span>の検索結果`;
+          el['result-count-text'].textContent = `${kw}に関する商品は${total}件あります。`;
+        } else if (state.filters.category) {
+          el['result-heading'].textContent = `${state.filters.category} の商品一覧`;
+          el['result-count-text'].textContent = `該当する商品は${total}件あります。`;
+        } else {
+          el['result-heading'].textContent = 'すべての商品一覧';
+          el['result-count-text'].textContent = `該当する商品は${total}件あります。`;
+        }
+
+        document.querySelectorAll('.limit-link').forEach((btn) => {
+          const val = btn.dataset.limit === 'all' ? 'all' : Number(btn.dataset.limit);
+          btn.classList.toggle('active', val === state.limit);
+        });
+
+        if (total === 0) {
+          el['product-grid'].innerHTML = '';
+          el['product-grid'].classList.add('hidden');
+          el['empty-state'].classList.remove('hidden');
+          el['pagination-area'].classList.add('hidden');
+          return;
+        }
+
+        el['empty-state'].classList.add('hidden');
+        el['product-grid'].classList.remove('hidden');
+        el['pagination-area'].classList.remove('hidden');
+
+        const pageSize = state.limit === 'all' ? total : Number(state.limit);
+        const totalPages = Math.max(1, Math.ceil(total / pageSize));
+        if (state.page > totalPages) state.page = totalPages;
+
+        const startIdx = (state.page - 1) * pageSize;
+        const endIdx = Math.min(startIdx + pageSize, total);
+        const pageItems = list.slice(startIdx, endIdx);
+
+        el['product-grid'].innerHTML = pageItems.map((item) => {
+          const fallbackUri = createCategorySvgDataUri(item.category, item.id);
+          const imgSrc = getItemImageSrc(item);
+          const statusClass = item.status === '販売終了' ? 'status-ended' : 'status-active';
+
+          return `
+            <article class="product-card" data-item-id="${item.id}">
+              <div class="product-thumb-wrap">
+                <img
+                  src="${escapeHtml(imgSrc)}"
+                  alt="${escapeHtml(item.name)}"
+                  loading="lazy"
+                  data-action="detail"
+                  data-item-id="${item.id}"
+                  onerror="this.onerror=null; this.src='${fallbackUri}';"
+                >
+                <button
+                  type="button"
+                  class="thumb-edit-btn"
+                  data-action="edit"
+                  data-item-id="${item.id}"
+                >
+                  価格・情報を編集
+                </button>
+              </div>
+
+              <h3 class="product-title" data-action="detail" data-item-id="${item.id}">
+                ${escapeHtml(item.name)}
+              </h3>
+
+              <div class="mt-2">
+                ${buildPriceHtml(item, true)}
+              </div>
+
+              <div class="product-meta">
+                <div>販売状況：<span class="${statusClass}">${escapeHtml(item.status)}</span></div>
+                <div>カテゴリ：<button type="button" class="cat-link" data-action="filter-cat" data-category="${escapeHtml(item.category)}">${escapeHtml(item.category)}</button></div>
+                <div>発売日：${escapeHtml(formatReleaseDisplay(item.releaseDate))}</div>
+              </div>
+            </article>
+          `;
+        }).join('');
+
+        renderPagination(totalPages, startIdx + 1, endIdx, total);
+      }
+
+      function renderPagination(totalPages, fromNum, toNum, total) {
+        if (totalPages <= 1) {
+          el['pagination-area'].innerHTML = `<span class="text-xs text-neutral-500">全 ${total} 件中 ${fromNum}〜${toNum} 件を表示</span>`;
+          return;
+        }
+
+        const parts = [];
+        parts.push(`<button type="button" class="page-btn" data-page="${state.page - 1}" ${state.page <= 1 ? 'disabled' : ''}>前へ</button>`);
+
+        const pages = new Set([1, totalPages, state.page - 1, state.page, state.page + 1]);
+        const sortedPages = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+
+        let prev = 0;
+        for (const p of sortedPages) {
+          if (p - prev > 1) {
+            parts.push('<span class="px-1 text-neutral-400 text-xs">…</span>');
+          }
+          parts.push(`<button type="button" class="page-btn ${p === state.page ? 'active' : ''}" data-page="${p}">${p}</button>`);
+          prev = p;
+        }
+
+        parts.push(`<button type="button" class="page-btn" data-page="${state.page + 1}" ${state.page >= totalPages ? 'disabled' : ''}>次へ</button>`);
+        parts.push(`<span class="w-full sm:w-auto text-center sm:ml-3 text-[11.5px] text-neutral-500">${total}件中 ${fromNum}〜${toNum}件</span>`);
+
+        el['pagination-area'].innerHTML = parts.join('');
+      }
+
+      // =========================================================================
+      // 商品詳細モーダル
+      // =========================================================================
+      function openDetailModal(itemId) {
+        const item = state.items.find((it) => Number(it.id) === Number(itemId));
+        if (!item) return;
+
+        const imgSrc = getItemImageSrc(item);
+        const fallbackUri = createCategorySvgDataUri(item.category, item.id);
+        const safeShopUrl = sanitizeUrl(item.shopUrl);
+        const itemLogCount = state.logs.filter((lg) => Number(lg.itemId) === Number(item.id)).length;
+        const statusClass = item.status === '販売終了' ? 'status-ended' : 'status-active';
+
+        el['detail-modal-body'].innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-5 gap-5">
+            <div class="sm:col-span-2">
+              <div class="aspect-square bg-neutral-100 rounded overflow-hidden border border-neutral-200">
+                <img
+                  src="${escapeHtml(imgSrc)}"
+                  alt="${escapeHtml(item.name)}"
+                  class="w-full h-full object-cover"
+                  onerror="this.onerror=null; this.src='${fallbackUri}';"
+                >
+              </div>
+              <div class="mt-2 text-[11px] text-neutral-400">
+                商品ID: #${item.id} / 最終更新: ${escapeHtml(formatDateTime(item.updatedAt))}
+              </div>
+            </div>
+
+            <div class="sm:col-span-3 flex flex-col justify-between space-y-4">
+              <div class="space-y-3">
+                <div class="inline-block text-[11px] px-2 py-0.5 rounded bg-neutral-100 text-neutral-700 border border-neutral-200">
+                  ${escapeHtml(item.category)}
+                </div>
+
+                <h3 class="text-base font-bold text-neutral-900 leading-snug m-0">
+                  ${escapeHtml(item.name)}
+                </h3>
+
+                <div class="text-lg font-bold text-[#0095d9]">
+                  ${escapeHtml(formatYen(item.price))}
+                </div>
+
+                <dl class="grid grid-cols-[88px_1fr] gap-y-2 text-xs border-t border-b border-neutral-200 py-3 m-0">
+                  <dt class="text-neutral-500">販売状況</dt>
+                  <dd class="m-0 font-medium ${statusClass}">${escapeHtml(item.status)}</dd>
+
+                  <dt class="text-neutral-500">発売時期</dt>
+                  <dd class="m-0 text-neutral-800 font-medium">${escapeHtml(formatReleaseDisplay(item.releaseDate))}</dd>
+
+                  <dt class="text-neutral-500">参考ページ</dt>
+                  <dd class="m-0 break-all">
+                    ${safeShopUrl
+                      ? `<a href="${escapeHtml(safeShopUrl)}" target="_blank" rel="noopener noreferrer" class="text-[#0095d9] hover:underline">${escapeHtml(safeShopUrl)}</a>`
+                      : '<span class="text-neutral-400">未登録</span>'}
+                  </dd>
+                </dl>
+
+                <div>
+                  <div class="text-[11px] font-semibold text-neutral-500 mb-1">備考・メモ</div>
+                  <p class="text-xs text-neutral-700 whitespace-pre-wrap bg-neutral-50 p-3 rounded border border-neutral-200 m-0 leading-relaxed">
+                    ${item.note ? escapeHtml(item.note) : '<span class="text-neutral-400">備考はまだ登録されていません。</span>'}
+                  </p>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  class="h-9 px-3.5 text-xs font-medium bg-white hover:bg-neutral-50 text-neutral-700 border border-neutral-300 rounded cursor-pointer"
+                  data-detail-action="logs"
+                  data-item-id="${item.id}"
+                >
+                  この商品の編集履歴 (${itemLogCount})
+                </button>
+                <button
+                  type="button"
+                  class="h-9 px-4 text-xs font-semibold bg-[#0095d9] hover:bg-[#007eb8] text-white rounded cursor-pointer"
+                  data-detail-action="edit"
+                  data-item-id="${item.id}"
+                >
+                  価格・情報を編集する
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+
+        el['detail-modal'].classList.remove('hidden');
+      }
+
+      function closeDetailModal() {
+        el['detail-modal'].classList.add('hidden');
+      }
+
+      // =========================================================================
+      // 商品登録・編集モーダル & 画像選択プレビュー & リアルタイム差分プレビュー
+      // =========================================================================
+      function clearPendingImageFile() {
+        state.pendingImageFile = null;
+        if (state.pendingPreviewObjectUrl) {
+          URL.revokeObjectURL(state.pendingPreviewObjectUrl);
+          state.pendingPreviewObjectUrl = null;
+        }
+        el['field-image-file'].value = '';
+        el['btn-clear-image-file'].classList.add('hidden');
+        el['upload-file-status'].textContent = 'ドラッグ＆ドロップ対応（JPEG / PNG / WebP / GIF）。保存時に自動で軽量リサイズしてアップロードします。';
+        updateEditImagePreview();
+      }
+
+      function setPendingImageFile(file) {
+        if (!file) return;
+        const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+        if (!allowed.includes(file.type)) {
+          showToast('JPEG / PNG / WebP / GIF 形式の画像を選択してください。', true);
+          return;
+        }
+        if (state.pendingPreviewObjectUrl) {
+          URL.revokeObjectURL(state.pendingPreviewObjectUrl);
+        }
+        state.pendingImageFile = file;
+        state.pendingPreviewObjectUrl = URL.createObjectURL(file);
+        const sizeKb = Math.max(1, Math.round(file.size / 1024));
+        el['upload-file-status'].textContent = `選択中：${file.name}（約${sizeKb.toLocaleString('ja-JP')}KB）— 保存時に自動アップロードされます`;
+        el['btn-clear-image-file'].classList.remove('hidden');
+        updateEditImagePreview();
+        updateDiffPreview();
+      }
+
+      function updateEditImagePreview() {
+        const cat = el['field-category'].value || CATEGORIES[0];
+        const id = state.editingOriginalItem ? state.editingOriginalItem.id : null;
+        const fallback = createCategorySvgDataUri(cat, id);
+
+        if (state.pendingPreviewObjectUrl) {
+          el['edit-image-preview'].src = state.pendingPreviewObjectUrl;
+          return;
+        }
+        const safeUrl = sanitizeUrl(el['field-image-url'].value);
+        el['edit-image-preview'].onerror = () => {
+          el['edit-image-preview'].onerror = null;
+          el['edit-image-preview'].src = fallback;
+        };
+        el['edit-image-preview'].src = safeUrl || fallback;
+      }
+
+      function readEditFormPayload() {
+        return {
+          name: el['field-name'].value,
+          category: el['field-category'].value,
+          price: Number(el['field-price'].value || 0),
+          status: el['field-status'].value,
+          releaseDate: el['field-release-date'].value,
+          imageUrl: el['field-image-url'].value,
+          shopUrl: el['field-shop-url'].value,
+          note: el['field-note'].value
+        };
+      }
+
+      function updateDiffPreview() {
+        if (!state.editingOriginalItem) {
+          el['diff-preview-box'].classList.add('hidden');
+          return;
+        }
+        const draft = readEditFormPayload();
+        const simulatedImageUrl = state.pendingImageFile
+          ? `（新規アップロード画像：${state.pendingImageFile.name}）`
+          : sanitizeUrl(draft.imageUrl);
+
+        const diffs = computeDiffs(state.editingOriginalItem, {
+          ...draft,
+          name: draft.name.trim(),
+          price: Math.max(0, Math.round(Number(draft.price) || 0)),
+          releaseDate: draft.releaseDate.trim(),
+          imageUrl: simulatedImageUrl,
+          shopUrl: sanitizeUrl(draft.shopUrl),
+          note: draft.note.trim()
+        });
+
+        el['diff-preview-box'].classList.remove('hidden');
+        if (diffs.length === 0) {
+          el['diff-preview-list'].innerHTML = '<div class="text-sky-700">まだ変更点はありません。</div>';
+          return;
+        }
+
+        el['diff-preview-list'].innerHTML = diffs.map((d) => `
+          <div class="bg-white rounded border border-sky-200 px-2.5 py-1.5 flex flex-wrap items-center gap-1.5">
+            <span class="font-semibold text-neutral-700">${escapeHtml(d.label)}：</span>
+            <span class="line-through text-neutral-400 break-all">${escapeHtml(formatFieldValue(d.field, d.before))}</span>
+            <span class="text-sky-600 font-bold">→</span>
+            <span class="font-semibold text-sky-900 break-all">${escapeHtml(formatFieldValue(d.field, d.after))}</span>
+          </div>
+        `).join('');
+      }
+
+      function setSubmitLoading(isBusy, labelText = null) {
+        state.isSubmitting = isBusy;
+        el['btn-submit-edit'].disabled = isBusy;
+        el['btn-cancel-edit'].disabled = isBusy;
+        if (isBusy) {
+          el['btn-submit-edit'].innerHTML = `<span class="spinner !w-3.5 !h-3.5 !border-white/40 !border-t-white"></span><span>${escapeHtml(labelText || '保存中...')}</span>`;
+        } else {
+          const text = state.editingOriginalItem ? '変更を保存して全員に反映' : '商品を登録して全員に公開';
+          el['btn-submit-edit'].innerHTML = `<span>${text}</span>`;
+        }
+      }
+
+      function openEditModal(itemId = null) {
+        el['edit-form'].reset();
+        clearPendingImageFile();
+        el['field-editor-name'].value = '';
+        el['field-reason'].value = '';
+
+        if (itemId !== null) {
+          const item = state.items.find((it) => Number(it.id) === Number(itemId));
+          if (!item) return;
+          state.editingOriginalItem = { ...item };
+          el['edit-modal-title'].textContent = `商品情報を編集（#${item.id}）`;
+          el['edit-item-id'].value = String(item.id);
+          el['field-name'].value = item.name || '';
+          el['field-category'].value = CATEGORIES.includes(item.category) ? item.category : CATEGORIES[0];
+          el['field-price'].value = String(item.price ?? 0);
+          el['field-status'].value = item.status || '在庫あり';
+          el['field-release-date'].value = item.releaseDate || '';
+          el['field-image-url'].value = item.imageUrl || '';
+          el['field-shop-url'].value = item.shopUrl || '';
+          el['field-note'].value = item.note || '';
+          setSubmitLoading(false);
+          updateEditImagePreview();
+          updateDiffPreview();
+        } else {
+          state.editingOriginalItem = null;
+          el['edit-modal-title'].textContent = '新しい商品を登録';
+          el['edit-item-id'].value = '';
+          el['field-category'].value = state.filters.category || CATEGORIES[0];
+          el['field-status'].value = '予約受付中';
+          setSubmitLoading(false);
+          updateEditImagePreview();
+          el['diff-preview-box'].classList.add('hidden');
+        }
+
+        el['edit-modal'].classList.remove('hidden');
+        el['field-name'].focus();
+      }
+
+      function closeEditModal() {
+        if (state.isSubmitting) return;
+        clearPendingImageFile();
+        el['edit-modal'].classList.add('hidden');
+        state.editingOriginalItem = null;
+      }
+
+      // =========================================================================
+      // 編集ログモーダル & 復元機能
+      // =========================================================================
+      function openLogsModal(filterItemId = null) {
+        state.logFilterItemId = filterItemId !== null ? Number(filterItemId) : null;
+        renderLogsList();
+        el['logs-modal'].classList.remove('hidden');
+      }
+
+      function closeLogsModal() {
+        el['logs-modal'].classList.add('hidden');
+      }
+
+      function renderLogsList() {
+        let targetLogs = state.logs;
+
+        if (state.logFilterItemId !== null) {
+          targetLogs = state.logs.filter((lg) => Number(lg.itemId) === state.logFilterItemId);
+          const item = state.items.find((it) => Number(it.id) === state.logFilterItemId);
+          el['logs-filter-label'].textContent = `絞り込み中：#${state.logFilterItemId} ${item ? item.name : ''}`;
+          el['logs-filter-bar'].classList.remove('hidden');
+        } else {
+          el['logs-filter-bar'].classList.add('hidden');
+        }
+
+        if (targetLogs.length === 0) {
+          el['logs-list'].innerHTML = `
+            <div class="py-12 text-center text-xs text-neutral-500">
+              表示できる編集ログはまだありません。
+            </div>
+          `;
+          return;
+        }
+
+        const badgeMap = {
+          CREATE: { text: '新規登録', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+          UPDATE: { text: '情報編集', cls: 'bg-sky-100 text-sky-800 border-sky-200' },
+          RESTORE: { text: '復元実行', cls: 'bg-amber-100 text-amber-800 border-amber-200' }
+        };
+
+        el['logs-list'].innerHTML = targetLogs.map((log) => {
+          const badge = badgeMap[log.action] || badgeMap.UPDATE;
+          const diffs = log.beforeData && log.afterData ? computeDiffs(log.beforeData, log.afterData) : [];
+          const itemExists = log.itemId !== null && state.items.some((it) => Number(it.id) === Number(log.itemId));
+          const canRestore = Boolean(log.beforeData && itemExists);
+
+          const diffTableHtml = log.action === 'CREATE'
+            ? `<div class="text-xs text-neutral-600 bg-neutral-50 p-2.5 rounded border border-neutral-200">新規登録：${escapeHtml(log.afterData?.name || log.itemName)}（${escapeHtml(formatYen(log.afterData?.price))}）</div>`
+            : diffs.length > 0
+              ? `
+                <div class="overflow-x-auto border border-neutral-200 rounded">
+                  <table class="w-full text-left border-collapse text-[11.5px]">
+                    <thead>
+                      <tr class="bg-neutral-100 text-neutral-600 border-b border-neutral-200">
+                        <th class="py-1.5 px-2.5 w-24">項目</th>
+                        <th class="py-1.5 px-2.5">変更前</th>
+                        <th class="py-1.5 px-2.5">変更後</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${diffs.map((d) => `
+                        <tr class="border-b last:border-b-0 border-neutral-100 bg-white">
+                          <td class="py-1.5 px-2.5 font-semibold text-neutral-700 whitespace-nowrap">${escapeHtml(d.label)}</td>
+                          <td class="py-1.5 px-2.5 text-neutral-500 line-through break-all">${escapeHtml(formatFieldValue(d.field, d.before))}</td>
+                          <td class="py-1.5 px-2.5 text-neutral-900 font-medium break-all">${escapeHtml(formatFieldValue(d.field, d.after))}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              `
+              : '<div class="text-xs text-neutral-400">差分情報なし</div>';
+
+          return `
+            <div class="bg-white border border-neutral-200 rounded-md p-4 shadow-sm space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                  <span class="px-2 py-0.5 text-[11px] font-semibold rounded border ${badge.cls}">${badge.text}</span>
+                  <span class="font-semibold text-neutral-800">${escapeHtml(formatDateTime(log.createdAt))}</span>
+                  <span class="text-neutral-500">編集者：${escapeHtml(log.editorName || '匿名')}</span>
+                </div>
+                ${canRestore ? `
+                  <button
+                    type="button"
+                    class="px-2.5 py-1 text-[11px] font-medium bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded cursor-pointer"
+                    data-log-restore="${log.id}"
+                  >
+                    この変更前に復元
+                  </button>
+                ` : ''}
+              </div>
+
+              <div class="text-xs">
+                ${itemExists ? `
+                  <button
+                    type="button"
+                    class="font-semibold text-[#0095d9] hover:underline bg-transparent border-0 p-0 text-left cursor-pointer"
+                    data-log-open-detail="${log.itemId}"
+                  >
+                    #${log.itemId} ${escapeHtml(log.itemName)}
+                  </button>
+                ` : `<span class="font-semibold text-neutral-600">${escapeHtml(log.itemName)}</span>`}
+                ${log.reason ? `<div class="text-[11.5px] text-neutral-600 mt-0.5">メモ：${escapeHtml(log.reason)}</div>` : ''}
+              </div>
+
+              ${diffTableHtml}
+
+              <details class="text-[11px] text-neutral-500">
+                <summary class="cursor-pointer hover:text-neutral-800 select-none">スナップショットJSONを確認</summary>
+                <pre class="mt-2 p-2.5 bg-neutral-900 text-neutral-100 rounded overflow-x-auto text-[10.5px] leading-relaxed">${escapeHtml(JSON.stringify({ before_data: log.beforeData, after_data: log.afterData }, null, 2))}</pre>
+              </details>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function handleRestoreFromLog(logId) {
+        const log = state.logs.find((lg) => Number(lg.id) === Number(logId));
+        if (!log || !log.beforeData || !log.itemId) return;
+
+        openConfirm(
+          '変更前の状態へ復元しますか？',
+          `商品「${log.itemName}」を ${formatDateTime(log.createdAt)} の変更前のデータへ戻し、全員に反映します。この復元操作自体も新しい編集ログとして記録されます。`,
+          async () => {
+            try {
+              setConnectionStatus('loading', '復元中...');
+              const res = await CatalogService.updateItem(
+                log.itemId,
+                {
+                  name: log.beforeData.name || '',
+                  category: log.beforeData.category || CATEGORIES[0],
+                  price: log.beforeData.price ?? 0,
+                  status: log.beforeData.status || '在庫あり',
+                  releaseDate: log.beforeData.releaseDate || '',
+                  imageUrl: log.beforeData.imageUrl || '',
+                  shopUrl: log.beforeData.shopUrl || '',
+                  note: log.beforeData.note || ''
+                },
+                {
+                  editorName: '履歴復元',
+                  reason: `ログ #${log.id} の変更前へ復元`
+                },
+                'RESTORE'
+              );
+              state.items = res.items;
+              state.logs = res.logs;
+              setConnectionStatus('ok', '共有DB接続中');
+              renderCatalog();
+              renderLogsList();
+              showToast('変更前のデータへ復元しました。');
+            } catch (err) {
+              setConnectionStatus('error', '接続エラー');
+              showToast(`復元に失敗しました：${err.message}`, true);
+            }
+          }
+        );
+      }
+
+      // =========================================================================
+      // 条件リセット
+      // =========================================================================
+      function resetAllFiltersAndSearch() {
+        state.keyword = '';
+        state.filters = {
+          category: '',
+          yearFrom: '',
+          monthFrom: '',
+          yearTo: '',
+          monthTo: ''
+        };
+        state.page = 1;
+
+        el['search-input'].value = '';
+        el['btn-clear-search'].classList.add('hidden');
+        el['filter-category'].value = '';
+        el['filter-year-from'].value = '';
+        el['filter-month-from'].value = '';
+        el['filter-year-to'].value = '';
+        el['filter-month-to'].value = '';
+
+        renderCatalog();
+      }
+
+      // =========================================================================
+      // イベント登録
+      // =========================================================================
+      function bindEvents() {
+        // ブランドロゴクリックで条件リセット
+        el['brand-reset-link'].addEventListener('click', (e) => {
+          e.preventDefault();
+          resetAllFiltersAndSearch();
+        });
+
+        // キーワード検索
+        el['search-input'].addEventListener('input', () => {
+          el['btn-clear-search'].classList.toggle('hidden', el['search-input'].value.length === 0);
+        });
+
+        el['btn-clear-search'].addEventListener('click', () => {
+          el['search-input'].value = '';
+          el['btn-clear-search'].classList.add('hidden');
+          state.keyword = '';
+          state.page = 1;
+          renderCatalog();
+        });
+
+        el['search-form'].addEventListener('submit', (e) => {
+          e.preventDefault();
+          state.keyword = el['search-input'].value;
+          state.page = 1;
+          renderCatalog();
+        });
+
+        // 左サイドバー絞り込み
+        el['filter-form'].addEventListener('submit', (e) => {
+          e.preventDefault();
+          state.filters.category = el['filter-category'].value;
+          state.filters.yearFrom = el['filter-year-from'].value;
+          state.filters.monthFrom = el['filter-month-from'].value;
+          state.filters.yearTo = el['filter-year-to'].value;
+          state.filters.monthTo = el['filter-month-to'].value;
+          state.page = 1;
+          renderCatalog();
+        });
+
+        el['btn-reset-filters'].addEventListener('click', () => {
+          state.filters = { category: '', yearFrom: '', monthFrom: '', yearTo: '', monthTo: '' };
+          el['filter-category'].value = '';
+          el['filter-year-from'].value = '';
+          el['filter-month-from'].value = '';
+          el['filter-year-to'].value = '';
+          el['filter-month-to'].value = '';
+          state.page = 1;
+          renderCatalog();
+        });
+
+        el['btn-empty-reset'].addEventListener('click', resetAllFiltersAndSearch);
+
+        // 並び替え
+        el['sort-select'].addEventListener('change', () => {
+          state.sort = el['sort-select'].value;
+          state.page = 1;
+          renderCatalog();
+        });
+
+        // 表示件数切替
+        document.querySelectorAll('.limit-link').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const val = btn.dataset.limit === 'all' ? 'all' : Number(btn.dataset.limit);
+            if (state.limit === val) return;
+            state.limit = val;
+            state.page = 1;
+            renderCatalog();
+          });
+        });
+
+        // 商品グリッド内のクリック委譲
+        el['product-grid'].addEventListener('click', (e) => {
+          const target = e.target.closest('[data-action]');
+          if (!target) return;
+          const action = target.dataset.action;
+
+          if (action === 'detail') {
+            openDetailModal(Number(target.dataset.itemId));
+          } else if (action === 'edit') {
+            openEditModal(Number(target.dataset.itemId));
+          } else if (action === 'filter-cat') {
+            const cat = target.dataset.category;
+            state.filters.category = cat;
+            el['filter-category'].value = cat;
+            state.page = 1;
+            renderCatalog();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        });
+
+        // ページネーション
+        el['pagination-area'].addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-page]');
+          if (!btn || btn.disabled) return;
+          const nextPage = Number(btn.dataset.page);
+          if (Number.isFinite(nextPage) && nextPage >= 1 && nextPage !== state.page) {
+            state.page = nextPage;
+            renderCatalog();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        });
+
+        // ヘッダーアクション
+        el['btn-open-create'].addEventListener('click', () => openEditModal(null));
+        el['btn-open-logs'].addEventListener('click', () => openLogsModal(null));
+        el['btn-refresh-data'].addEventListener('click', () => loadFromDatabase(true));
+        el['btn-retry-load'].addEventListener('click', () => loadFromDatabase(false));
+
+        // 詳細モーダル
+        el['btn-close-detail'].addEventListener('click', closeDetailModal);
+        el['detail-modal'].addEventListener('click', (e) => {
+          if (e.target === el['detail-modal']) closeDetailModal();
+        });
+        el['detail-modal-body'].addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-detail-action]');
+          if (!btn) return;
+          const id = Number(btn.dataset.itemId);
+          const act = btn.dataset.detailAction;
+          closeDetailModal();
+          if (act === 'edit') openEditModal(id);
+          if (act === 'logs') openLogsModal(id);
+        });
+
+        // 登録・編集モーダル & 画像アップロードUI
+        el['btn-close-edit'].addEventListener('click', closeEditModal);
+        el['btn-cancel-edit'].addEventListener('click', closeEditModal);
+        el['edit-modal'].addEventListener('click', (e) => {
+          if (e.target === el['edit-modal']) closeEditModal();
+        });
+
+        el['field-image-file'].addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (file) setPendingImageFile(file);
+        });
+
+        el['btn-clear-image-file'].addEventListener('click', () => {
+          clearPendingImageFile();
+          updateDiffPreview();
+        });
+
+        // 画像ドラッグ＆ドロップ対応
+        el['upload-dropzone'].addEventListener('dragover', (e) => {
+          e.preventDefault();
+          el['upload-dropzone'].classList.add('dragover');
+        });
+        el['upload-dropzone'].addEventListener('dragleave', () => {
+          el['upload-dropzone'].classList.remove('dragover');
+        });
+        el['upload-dropzone'].addEventListener('drop', (e) => {
+          e.preventDefault();
+          el['upload-dropzone'].classList.remove('dragover');
+          const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (file) setPendingImageFile(file);
+        });
+
+        ['field-name', 'field-category', 'field-price', 'field-status', 'field-release-date', 'field-image-url', 'field-shop-url', 'field-note']
+          .forEach((id) => {
+            el[id].addEventListener('input', () => {
+              if (id === 'field-image-url' || id === 'field-category') updateEditImagePreview();
+              updateDiffPreview();
+            });
+            el[id].addEventListener('change', () => {
+              if (id === 'field-image-url' || id === 'field-category') updateEditImagePreview();
+              updateDiffPreview();
+            });
+          });
+
+        // フォーム保存処理（画像リサイズ＆アップロード → Supabase保存）
+        el['edit-form'].addEventListener('submit', async (e) => {
+          e.preventDefault();
+          if (state.isSubmitting) return;
+
+          const payload = readEditFormPayload();
+          if (!payload.name.trim()) {
+            showToast('商品名を入力してください。', true);
+            return;
+          }
+
+          const editId = el['edit-item-id'].value;
+
+          // 編集時かつ新規画像もなく、すべての項目に変更がない場合は通信せず閉じる
+          if (editId && !state.pendingImageFile && state.editingOriginalItem) {
+            const diffs = computeDiffs(state.editingOriginalItem, {
+              ...payload,
+              name: payload.name.trim(),
+              price: Math.max(0, Math.round(Number(payload.price) || 0)),
+              releaseDate: payload.releaseDate.trim(),
+              imageUrl: sanitizeUrl(payload.imageUrl),
+              shopUrl: sanitizeUrl(payload.shopUrl),
+              note: payload.note.trim()
+            });
+            if (diffs.length === 0) {
+              closeEditModal();
+              showToast('変更点がなかったため保存をスキップしました。');
+              return;
+            }
+          }
+
+          const meta = {
+            editorName: el['field-editor-name'].value,
+            reason: el['field-reason'].value
+          };
+
+          try {
+            if (state.pendingImageFile) {
+              setSubmitLoading(true, '画像をアップロード中...');
+              const uploadedUrl = await CatalogService.uploadImage(state.pendingImageFile);
+              payload.imageUrl = uploadedUrl;
+            }
+
+            setSubmitLoading(true, 'データベースへ保存中...');
+            let res;
+            if (editId) {
+              res = await CatalogService.updateItem(Number(editId), payload, meta, 'UPDATE');
+            } else {
+              res = await CatalogService.createItem(payload, meta);
+              state.page = 1;
+            }
+
+            state.items = res.items;
+            state.logs = res.logs;
+            setSubmitLoading(false);
+            closeEditModal();
+            setConnectionStatus('ok', '共有DB接続中');
+            renderCatalog();
+            showToast(editId ? '商品情報を更新し、全員に反映しました。' : '新しい商品を登録し、全員に公開しました。');
+          } catch (err) {
+            console.error('Save failed:', err);
+            setSubmitLoading(false);
+            showToast(`保存に失敗しました：${err.message}`, true);
+          }
+        });
+
+        // ログモーダル
+        el['btn-close-logs'].addEventListener('click', closeLogsModal);
+        el['logs-modal'].addEventListener('click', (e) => {
+          if (e.target === el['logs-modal']) closeLogsModal();
+        });
+        el['btn-logs-show-all'].addEventListener('click', () => {
+          state.logFilterItemId = null;
+          renderLogsList();
+        });
+        el['logs-list'].addEventListener('click', (e) => {
+          const restoreBtn = e.target.closest('[data-log-restore]');
+          if (restoreBtn) {
+            handleRestoreFromLog(Number(restoreBtn.dataset.logRestore));
+            return;
+          }
+          const detailBtn = e.target.closest('[data-log-open-detail]');
+          if (detailBtn) {
+            const itemId = Number(detailBtn.dataset.logOpenDetail);
+            closeLogsModal();
+            openDetailModal(itemId);
+          }
+        });
+
+        // 確認モーダル
+        el['btn-confirm-cancel'].addEventListener('click', closeConfirm);
+        el['confirm-modal'].addEventListener('click', (e) => {
+          if (e.target === el['confirm-modal']) closeConfirm();
+        });
+        el['btn-confirm-ok'].addEventListener('click', () => {
+          const cb = state.confirmCallback;
+          closeConfirm();
+          if (typeof cb === 'function') cb();
+        });
+
+        // ESCキーでモーダルを閉じる
+        document.addEventListener('keydown', (e) => {
+          if (e.key !== 'Escape') return;
+          if (!el['confirm-modal'].classList.contains('hidden')) {
+            closeConfirm();
+          } else if (!el['edit-modal'].classList.contains('hidden')) {
+            closeEditModal();
+          } else if (!el['logs-modal'].classList.contains('hidden')) {
+            closeLogsModal();
+          } else if (!el['detail-modal'].classList.contains('hidden')) {
+            closeDetailModal();
+          }
+        });
+      }
+
+      // =========================================================================
+      // 初期化
+      // =========================================================================
+      function init() {
+        try {
+          cacheDom();
+          populateSelectOptions();
+          bindEvents();
+          loadFromDatabase(false);
+        } catch (err) {
+          console.error('Initialization failed:', err);
+        }
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>
+```
